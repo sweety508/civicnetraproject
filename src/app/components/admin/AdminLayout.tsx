@@ -1,0 +1,119 @@
+import { ReactNode } from 'react';
+import { useNavigate, useLocation } from 'react-router';
+import { Eye, LayoutDashboard, ClipboardList, Map, LogOut, Bell, Settings } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { toast } from 'sonner';
+import { StreetlightToggle } from '../StreetlightToggle';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '../ui/dropdown-menu';
+
+interface AdminLayoutProps { children: ReactNode }
+
+export function AdminLayout({ children }: AdminLayoutProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { logoutAdmin } = useApp();
+
+  const navItems = [
+    { icon: LayoutDashboard, label: 'Dashboard',   path: '/admin/dashboard' },
+    { icon: ClipboardList,   label: 'Complaints',  path: '/admin/complaints' },
+    { icon: Map,             label: 'Hotspot Map', path: '/admin/map' },
+    { icon: Settings,        label: 'Settings',    path: '/admin/settings' },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-background">
+      <header className="bg-primary text-primary-foreground sticky top-0 z-40 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 flex items-center h-14 gap-3">
+
+          {/* Logo */}
+          <button
+            onClick={() => navigate('/admin/dashboard')}
+            className="flex items-center gap-2 flex-shrink-0 mr-2"
+          >
+            <div className="w-7 h-7 rounded-md bg-accent flex items-center justify-center">
+              <Eye className="w-4 h-4 text-white" />
+            </div>
+            <span className="font-semibold text-sm hidden sm:block">CivicNetra</span>
+            <span className="text-xs text-primary-foreground/50 hidden md:block">· Admin</span>
+          </button>
+
+          {/* Nav links */}
+          <nav className="flex items-center gap-1 flex-1 overflow-x-auto">
+            {navItems.map(item => {
+              const active = location.pathname === item.path;
+              return (
+                <button
+                  key={item.path}
+                  onClick={() => navigate(item.path)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
+                    active
+                      ? 'bg-white/15 text-white'
+                      : 'text-primary-foreground/70 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <item.icon className="w-3.5 h-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right side */}
+          <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button className="relative p-1.5 rounded-lg hover:bg-white/10 transition-colors">
+                  <Bell className="w-4 h-4 text-primary-foreground/70" />
+                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-destructive" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-80">
+                <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-sm text-foreground/90" onClick={() => navigate('/admin/complaints')}>
+                  New update on your complaint near MG Road.
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-sm text-foreground/90" onClick={() => navigate('/admin/complaints')}>
+                  Your report has been assigned to the maintenance team.
+                </DropdownMenuItem>
+                <DropdownMenuItem className="text-sm text-foreground/90" onClick={() => navigate('/admin/complaints')}>
+                  You earned 10 reward points for last week&apos;s report.
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <div className="px-2 py-2 text-xs text-muted-foreground">
+                  Tap a notification to view details in the dashboard.
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-full bg-accent flex items-center justify-center text-xs font-bold text-white">
+                AD
+              </div>
+              <span className="text-xs font-medium hidden lg:block">Admin</span>
+              <button
+                onClick={() => { logoutAdmin(); toast.success('Logged out'); navigate('/'); }}
+                title="Logout"
+                className="p-1.5 rounded-lg text-primary-foreground/50 hover:text-primary-foreground hover:bg-white/10 transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {/* ── City scene toggle — right end ── */}
+            <StreetlightToggle size={24} compact />
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 p-6 max-w-7xl mx-auto w-full">
+        {children}
+      </main>
+    </div>
+  );
+}
