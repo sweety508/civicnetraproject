@@ -2,8 +2,9 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Upload, Brain, CheckCircle2, MapPin, Camera, Image as ImageIcon, X, Sparkles } from 'lucide-react';
 import { CitizenLayout } from './CitizenLayout';
-import { useApp } from '../../context/AppContext';
 import { CATEGORY_PRIORITY, type ComplaintCategory } from '../../data/mockData';
+import { apiClient } from '../../../api/client';
+import { Loader2 } from 'lucide-react';
 
 const CATEGORIES: ComplaintCategory[] = ['Pothole', 'Garbage', 'Broken Streetlight', 'Waterlogging', 'Fallen Tree', 'Damaged Road'];
 
@@ -65,7 +66,6 @@ type Step = 'upload' | 'detecting' | 'detected' | 'details' | 'submitted';
 
 export function ReportIssue() {
   const navigate    = useNavigate();
-  const { addComplaint } = useApp();
 
   const galleryRef  = useRef<HTMLInputElement>(null);
   const cameraRef   = useRef<HTMLInputElement>(null);
@@ -84,6 +84,7 @@ export function ReportIssue() {
   const [description, setDescription] = useState('');
   const [locationIdx, setLocationIdx] = useState(0);
   const [submittedId, setSubmittedId] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   /* ── Simulate AI analysis with pre-mapped results ── */
   function runDetection(url: string, knownCategory?: ComplaintCategory, knownConfidence?: number) {
@@ -191,19 +192,59 @@ export function ReportIssue() {
     };
   }, [cameraStream]);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setIsSubmitting(true);
     const loc = LOCATIONS[locationIdx];
-    const complaint = addComplaint({
-      title, category,
-      priority: CATEGORY_PRIORITY[category],
-      status: 'Submitted',
-      location: loc.location, area: loc.area, city: loc.city,
-      lat: loc.lat, lng: loc.lng,
-      description, imageUrl, assignedTo: undefined,
-    });
-    setSubmittedId(complaint.id);
-    setStep('submitted');
+    
+    try {
+      const payload = {
+        title, 
+        issue_type: category,
+        priority: CATEGORY_PRIORITY[category],
+        address: loc.location, 
+        city: loc.city,
+        latitude: loc.lat, 
+        longitude: loc.lng,
+        description
+      };
+      
+      const res = await apiClient.post('/complaints', payload);
+      const newComplaintId = res.data.id;
+      setSubmittedId(res.data.complaint_number);
+
+      // Upload image if present
+      const fileInput = galleryRef.current;
+      const cameraInput = cameraRef.current;
+      let fileToUpload: File | Blob | null = null;
+
+      if (fileInput?.files && fileInput.files.length > 0) {
+        fileToUpload = fileInput.files[0];
+      } else if (cameraInput?.files && cameraInput.files.length > 0) {
+        fileToUpload = cameraInput.files[0];
+      } else if (imageUrl && imageUrl.startsWith('data:image')) {
+        // Convert data URL to Blob for camera capture
+        const fetchRes = await fetch(imageUrl);
+        fileToUpload = await fetchRes.blob();
+      }
+
+      if (fileToUpload) {
+        const formData = new FormData();
+        // Fallback filename for blob
+        const filename = fileToUpload instanceof File ? fileToUpload.name : 'capture.jpg';
+        formData.append('file', fileToUpload, filename);
+        
+        await apiClient.post(`/complaints/${newComplaintId}/images`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+      }
+
+      setStep('submitted');
+    } catch (err) {
+      console.error('Failed to submit complaint', err);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function resetForm() {
@@ -469,9 +510,9 @@ export function ReportIssue() {
               </span>
             </div>
 
-            <button type="submit"
-              className="w-full bg-accent text-accent-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity">
-              Submit Complaint
+            <button type="submit" disabled={isSubmitting}
+              className="w-full bg-accent text-accent-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2">
+              {isSubmitting ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Submit Complaint'}
             </button>
           </form>
         )}

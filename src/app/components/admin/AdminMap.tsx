@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { AdminLayout } from './AdminLayout';
-import { hotspots, mockComplaints, PRIORITY_COLORS, CATEGORY_ICONS } from '../../data/mockData';
-import { MapPin, Flame, AlertTriangle } from 'lucide-react';
+import { PRIORITY_COLORS, CATEGORY_ICONS } from '../../data/mockData';
+import { MapPin, Flame, AlertTriangle, Loader2 } from 'lucide-react';
+import { apiClient } from '../../../api/client';
 
-type CityView = { name: string; complaints: typeof mockComplaints };
+
 
 const CITY_BOUNDS: Record<string, { minLat: number; maxLat: number; minLng: number; maxLng: number; cx: number; cy: number }> = {
   Bangalore: { minLat: 12.85, maxLat: 13.05, minLng: 77.55, maxLng: 77.75, cx: 300, cy: 250 },
@@ -13,15 +14,10 @@ const CITY_BOUNDS: Record<string, { minLat: number; maxLat: number; minLng: numb
   Delhi: { minLat: 28.45, maxLat: 28.80, minLng: 77.05, maxLng: 77.40, cx: 300, cy: 250 },
 };
 
-function MapCanvas({ city }: { city: string }) {
+function MapCanvas({ city, complaints }: { city: string, complaints: any[] }) {
   const bounds = CITY_BOUNDS[city] || CITY_BOUNDS.Bangalore;
   const width = 600;
   const height = 500;
-
-  const cityHotspots = hotspots.filter(h => {
-    const c = mockComplaints.find(comp => comp.area === h.area);
-    return c?.city === city || h.area.includes(city === 'Bangalore' ? 'Bangalore' : city === 'Chennai' ? 'Chennai' : city);
-  });
 
   // Map lat/lng to SVG coordinates
   function toSVG(lat: number, lng: number) {
@@ -44,7 +40,7 @@ function MapCanvas({ city }: { city: string }) {
   roads.push(<line key="m1" x1={0} y1={height * 0.45} x2={width} y2={height * 0.55} stroke="#d1d9e6" strokeWidth={4} />);
   roads.push(<line key="m2" x1={width * 0.4} y1={0} x2={width * 0.45} y2={height} stroke="#d1d9e6" strokeWidth={4} />);
 
-  const relevantComplaints = mockComplaints.filter(c => c.city === city);
+  const relevantComplaints = complaints.filter(c => c.city === city);
 
   return (
     <div className="relative">
@@ -100,11 +96,43 @@ function MapCanvas({ city }: { city: string }) {
 
 export function AdminMap() {
   const [selectedCity, setSelectedCity] = useState('Bangalore');
-  const [selectedHotspot, setSelectedHotspot] = useState<typeof hotspots[0] | null>(null);
+  const [allComplaints, setAllComplaints] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const cityComplaints = mockComplaints.filter(c => c.city === selectedCity);
+  useEffect(() => {
+    apiClient.get('/admin/complaints')
+      .then(res => {
+        const mapped = res.data.map((c: any) => ({
+          id: c.id,
+          title: c.title,
+          category: c.issue_type,
+          priority: c.priority,
+          status: c.status || 'Submitted',
+          location: c.address || '',
+          city: c.city || '',
+          area: c.area || c.address || 'Unknown',
+          lat: c.latitude || 0,
+          lng: c.longitude || 0
+        }));
+        setAllComplaints(mapped);
+      })
+      .catch(console.error)
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const cityComplaints = allComplaints.filter(c => c.city === selectedCity);
   const criticalCount = cityComplaints.filter(c => c.priority === 'Critical').length;
   const unresolvedCount = cityComplaints.filter(c => c.status !== 'Resolved').length;
+
+  if (isLoading) {
+    return (
+      <AdminLayout>
+        <div className="flex items-center justify-center min-h-[50vh]">
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        </div>
+      </AdminLayout>
+    );
+  }
 
   return (
     <AdminLayout>
@@ -146,7 +174,7 @@ export function AdminMap() {
               </span>
             </div>
           </div>
-          <MapCanvas city={selectedCity} />
+          <MapCanvas city={selectedCity} complaints={allComplaints} />
         </div>
 
         {/* Sidebar */}
@@ -182,15 +210,15 @@ export function AdminMap() {
               <AlertTriangle className="w-4 h-4 text-amber-500" /> Top Complaint Areas
             </h3>
             <div className="space-y-2">
-              {cityComplaints.map((c, i) => (
+              {cityComplaints.map((c) => (
                 <div key={c.id} className="p-2.5 rounded-lg bg-secondary/30 hover:bg-secondary/60 transition-colors cursor-pointer">
                   <div className="flex items-start gap-2">
-                    <span className="text-sm">{CATEGORY_ICONS[c.category]}</span>
+                    <span className="text-sm">{CATEGORY_ICONS[c.category as keyof typeof CATEGORY_ICONS] || '📝'}</span>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-medium text-foreground truncate">{c.area}</p>
                       <p className="text-xs text-muted-foreground">{c.category}</p>
                     </div>
-                    <span className={`text-xs px-1.5 py-0.5 rounded-full flex-shrink-0 ${PRIORITY_COLORS[c.priority]}`}>
+                    <span className={`text-xs px-1.5 py-0.5 rounded-full flex-shrink-0 ${PRIORITY_COLORS[c.priority as keyof typeof PRIORITY_COLORS] || 'bg-gray-100 text-gray-800'}`}>
                       {c.priority}
                     </span>
                   </div>

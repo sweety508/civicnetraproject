@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, Filter, ChevronDown, ChevronUp, MapPin, ThumbsUp, Calendar, User } from 'lucide-react';
 import { AdminLayout } from './AdminLayout';
-import { useApp } from '../../context/AppContext';
+
 import {
   PRIORITY_COLORS, STATUS_COLORS, STATUS_ORDER,
   type Complaint, type ComplaintStatus, type Priority, type ComplaintCategory
 } from '../../data/mockData';
+import { apiClient } from '../../../api/client';
+import { Loader2 } from 'lucide-react';
 
 const PRIORITIES: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
 const CATEGORIES: ComplaintCategory[] = ['Pothole', 'Garbage', 'Broken Streetlight', 'Waterlogging', 'Fallen Tree', 'Damaged Road'];
@@ -18,6 +20,21 @@ function ComplaintRow({ complaint, onStatusChange }: { complaint: Complaint; onS
   const [expanded, setExpanded] = useState(false);
   const [newStatus, setNewStatus] = useState<ComplaintStatus>(complaint.status);
   const [changing, setChanging] = useState(false);
+  const [images, setImages] = useState<string[]>([]);
+  const [hasFetchedImages, setHasFetchedImages] = useState(false);
+
+  useEffect(() => {
+    if (expanded && !hasFetchedImages) {
+      apiClient.get(`/complaints/${complaint.id}/images`)
+        .then(res => {
+          if (res.data && res.data.length > 0) {
+            setImages(res.data.map((img: any) => img.image_url));
+          }
+        })
+        .catch(err => console.error('Failed to fetch images', err))
+        .finally(() => setHasFetchedImages(true));
+    }
+  }, [expanded, hasFetchedImages, complaint.id]);
 
   function handleStatusSave() {
     setChanging(false);
@@ -35,7 +52,7 @@ function ComplaintRow({ complaint, onStatusChange }: { complaint: Complaint; onS
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex items-center gap-2 flex-wrap mb-1">
-                  <span className="text-xs font-mono text-muted-foreground">{complaint.id}</span>
+                  <span className="text-xs font-mono text-muted-foreground">{(complaint as any).complaintNumber || complaint.id.slice(0,8)}</span>
                   <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[complaint.status]}`}>{complaint.status}</span>
                   <span className={`text-xs px-2 py-0.5 rounded-full ${PRIORITY_COLORS[complaint.priority]}`}>{complaint.priority}</span>
                 </div>
@@ -81,8 +98,12 @@ function ComplaintRow({ complaint, onStatusChange }: { complaint: Complaint; onS
       {expanded && (
         <div className="border-t border-border bg-secondary/10 p-4 grid md:grid-cols-2 gap-4">
           <div>
-            {complaint.imageUrl && (
-              <img src={complaint.imageUrl} alt="Issue" className="w-full h-36 object-cover rounded-lg mb-3" />
+            {images.length > 0 && (
+              <div className="mb-3 flex gap-2 overflow-x-auto">
+                {images.map((url, i) => (
+                  <img key={i} src={`http://127.0.0.1:8000${url}`} alt="Issue" className="w-full h-36 object-cover rounded-lg flex-shrink-0" />
+                ))}
+              </div>
             )}
             <p className="text-sm text-foreground">{complaint.description}</p>
           </div>
@@ -128,13 +149,56 @@ function ComplaintRow({ complaint, onStatusChange }: { complaint: Complaint; onS
 }
 
 export function AdminComplaints() {
-  const { complaints, updateComplaintStatus } = useApp();
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'All'>('All');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'All'>('All');
   const [cityFilter, setCityFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState<ComplaintCategory | 'All'>('All');
   const [sortBy, setSortBy] = useState<'date' | 'priority' | 'upvotes'>('date');
+
+  useEffect(() => {
+    fetchComplaints();
+  }, []);
+
+  const fetchComplaints = () => {
+    setIsLoading(true);
+    apiClient.get('/admin/complaints')
+      .then(res => {
+        const mapped = res.data.map((c: any) => ({
+          id: c.id,
+          complaintNumber: c.complaint_number,
+          title: c.title,
+          category: c.issue_type,
+          priority: c.priority,
+          status: c.status || 'Submitted',
+          location: c.address || '',
+          city: c.city || '',
+          lat: c.latitude || 0,
+          lng: c.longitude || 0,
+          description: c.description || '',
+          imageUrl: '',
+          submittedBy: c.citizen_id,
+          submittedAt: c.created_at,
+          updatedAt: c.updated_at,
+          upvotes: 0,
+        }));
+        setComplaints(mapped);
+      })
+      .catch(console.error)
+      .finally(() => setIsLoading(false));
+  };
+
+  const updateComplaintStatus = async (id: string, newStatus: string) => {
+    try {
+      await apiClient.patch(`/complaints/${id}/status`, { new_status: newStatus });
+      fetchComplaints(); // Refresh list to get updated status
+    } catch (err) {
+      console.error('Failed to update status', err);
+    }
+  };
 
   const PRIORITY_ORDER: Record<Priority, number> = { 'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3 };
 
@@ -218,7 +282,11 @@ export function AdminComplaints() {
 
       {/* Complaints list */}
       <div>
-        {filtered.length === 0 ? (
+        {isLoading ? (
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="bg-card border border-border rounded-xl p-12 text-center">
             <p className="text-muted-foreground">No complaints match your current filters.</p>
           </div>

@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Eye, Home, PlusCircle, ClipboardList, Award, LogOut, Bell } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -13,6 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu';
+import { apiClient } from '../../../api/client';
+import { Loader2 } from 'lucide-react';
 
 interface CitizenLayoutProps { children: ReactNode }
 
@@ -29,6 +31,40 @@ export function CitizenLayout({ children }: CitizenLayoutProps) {
   ];
 
   const badge = citizenUser ? getBadge(citizenUser.points) : null;
+
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [isLoadingNotifs, setIsLoadingNotifs] = useState(false);
+
+  useEffect(() => {
+    if (citizenUser) {
+      fetchNotifications();
+    }
+  }, [citizenUser]);
+
+  const fetchNotifications = async () => {
+    setIsLoadingNotifs(true);
+    try {
+      const res = await apiClient.get('/notifications');
+      setNotifications(res.data);
+      setUnreadCount(res.data.filter((n: any) => !n.is_read).length);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoadingNotifs(false);
+    }
+  };
+
+  const markAllRead = async () => {
+    if (unreadCount === 0) return;
+    try {
+      await apiClient.patch('/notifications/read-all');
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -76,27 +112,38 @@ export function CitizenLayout({ children }: CitizenLayoutProps) {
                 <span>{badge?.icon}</span>
               </div>
             )}
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={(open) => open && markAllRead()}>
               <DropdownMenuTrigger asChild>
                 <button className="relative p-1.5 rounded-lg hover:bg-white/10 transition-colors">
                   <Bell className="w-4 h-4 text-primary-foreground/70" />
-                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-destructive" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-destructive" />
+                  )}
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-80">
+              <DropdownMenuContent className="w-80 max-h-96 overflow-y-auto">
                 <DropdownMenuLabel>Notifications</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-sm text-foreground/90">
-                  New update on your complaint near MG Road.
-                </DropdownMenuItem>
-                <DropdownMenuItem className="text-sm text-foreground/90">
-                  Your report has been assigned to the maintenance team.
-                </DropdownMenuItem>
-                <DropdownMenuItem className="text-sm text-foreground/90">
-                  You earned 10 reward points for last week&apos;s report.
-                </DropdownMenuItem>
+                {isLoadingNotifs ? (
+                  <div className="flex justify-center py-4">
+                    <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+                  </div>
+                ) : notifications.length === 0 ? (
+                  <div className="px-4 py-3 text-sm text-muted-foreground text-center">
+                    No notifications
+                  </div>
+                ) : (
+                  notifications.map(n => (
+                    <DropdownMenuItem key={n.id} className="text-sm text-foreground/90">
+                      <div className="flex flex-col gap-1">
+                        <span className="font-medium">{n.title}</span>
+                        <span className="text-muted-foreground">{n.message}</span>
+                      </div>
+                    </DropdownMenuItem>
+                  ))
+                )}
                 <DropdownMenuSeparator />
-                <div className="px-2 py-2 text-xs text-muted-foreground">
+                <div className="px-2 py-2 text-xs text-muted-foreground text-center">
                   Tap a notification to view details in the dashboard.
                 </div>
               </DropdownMenuContent>

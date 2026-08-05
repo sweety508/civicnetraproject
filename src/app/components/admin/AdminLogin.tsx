@@ -15,14 +15,20 @@ export function AdminLogin() {
   const pwdTooShort = touched && password.length > 0 && password.length < MIN_LENGTH;
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isLoading) return;
     setTouched(true);
     if (password.length < MIN_LENGTH) { setError('Password must be at least 6 characters'); return; }
-    const ok = loginAdmin(email, password);
+    
+    setIsLoading(true);
+    const finalEmail = email.includes('@') ? email : `${email}@civicnetra.gov.in`;
+    const ok = await loginAdmin(finalEmail, password);
+    setIsLoading(false);
     if (ok) navigate('/admin/dashboard');
-    else setError('Invalid admin credentials. Use: admin@civicnetra.gov.in / Admin@123');
+    else setError('Invalid admin credentials. Please check your email and password.');
   }
 
   return (
@@ -90,10 +96,10 @@ export function AdminLogin() {
               </p>
             )}
             <button
-              type="submit"
-              className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity"
+              type="submit" disabled={isLoading}
+              className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
             >
-              Sign In as Admin
+              {isLoading ? 'Signing In...' : 'Sign In as Admin'}
             </button>
           </form>
 

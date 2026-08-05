@@ -1,8 +1,11 @@
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { PlusCircle, ClipboardList, Award, TrendingUp, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { CitizenLayout } from './CitizenLayout';
 import { getBadge, PRIORITY_COLORS, STATUS_COLORS, type Complaint } from '../../data/mockData';
+import { apiClient } from '../../../api/client';
+import { Loader2 } from 'lucide-react';
 
 function ComplaintMiniCard({ complaint }: { complaint: Complaint }) {
   return (
@@ -35,12 +38,52 @@ function ComplaintMiniCard({ complaint }: { complaint: Complaint }) {
 
 export function CitizenDashboard() {
   const navigate = useNavigate();
-  const { citizenUser, getCitizenComplaints } = useApp();
-  const complaints = getCitizenComplaints();
+  const { citizenUser } = useApp();
   const badge = citizenUser ? getBadge(citizenUser.points) : null;
 
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    apiClient.get('/complaints/my')
+      .then(res => {
+        const mapped = res.data.map((c: any) => ({
+          id: c.id,
+          title: c.title,
+          category: c.issue_type,
+          priority: c.priority,
+          status: c.status || 'Submitted',
+          location: c.address || '',
+          area: c.city || '',
+          city: c.city || '',
+          lat: c.latitude || 0,
+          lng: c.longitude || 0,
+          description: c.description || '',
+          imageUrl: '',
+          submittedBy: c.citizen_id,
+          submittedAt: c.created_at,
+          updatedAt: c.updated_at,
+          upvotes: 0,
+        }));
+        setComplaints(mapped);
+      })
+      .catch(err => console.error(err))
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const totalFiled = complaints.length;
+  const pending = complaints.filter(c => c.status !== 'Resolved' && (c.status as string) !== 'Rejected').length;
   const resolved = complaints.filter(c => c.status === 'Resolved').length;
-  const pending = complaints.filter(c => c.status !== 'Resolved').length;
+
+  if (isLoading) {
+    return (
+      <CitizenLayout>
+        <div className="flex items-center justify-center min-h-[50vh]">
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        </div>
+      </CitizenLayout>
+    );
+  }
 
   return (
     <CitizenLayout>
@@ -88,7 +131,7 @@ export function CitizenDashboard() {
             <AlertCircle className="w-4 h-4 text-muted-foreground" />
             <span className="text-xs text-muted-foreground">Total Filed</span>
           </div>
-          <p className="text-2xl font-bold text-foreground">{citizenUser?.complaintsSubmitted}</p>
+          <p className="text-2xl font-bold text-foreground">{totalFiled}</p>
         </div>
         <div className="bg-card border border-border rounded-xl p-4">
           <div className="flex items-center gap-2 mb-2">
@@ -102,7 +145,7 @@ export function CitizenDashboard() {
             <CheckCircle2 className="w-4 h-4 text-green-500" />
             <span className="text-xs text-muted-foreground">Resolved</span>
           </div>
-          <p className="text-2xl font-bold text-foreground">{citizenUser?.complaintsResolved}</p>
+          <p className="text-2xl font-bold text-foreground">{resolved}</p>
         </div>
       </div>
 

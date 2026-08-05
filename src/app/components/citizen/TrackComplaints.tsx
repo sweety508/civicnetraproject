@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, Filter, MapPin, Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import { CitizenLayout } from './CitizenLayout';
-import { useApp } from '../../context/AppContext';
 import { PRIORITY_COLORS, STATUS_COLORS, STATUS_ORDER, type Complaint, type ComplaintStatus } from '../../data/mockData';
+import { apiClient } from '../../../api/client';
+import { Loader2 } from 'lucide-react';
 
 function StatusTimeline({ current }: { current: ComplaintStatus }) {
   const currentIdx = STATUS_ORDER.indexOf(current);
@@ -30,6 +31,21 @@ function StatusTimeline({ current }: { current: ComplaintStatus }) {
 
 function ComplaintCard({ complaint }: { complaint: Complaint }) {
   const [expanded, setExpanded] = useState(false);
+  const [images, setImages] = useState<string[]>([]);
+  const [hasFetchedImages, setHasFetchedImages] = useState(false);
+
+  useEffect(() => {
+    if (expanded && !hasFetchedImages) {
+      apiClient.get(`/complaints/${complaint.id}/images`)
+        .then(res => {
+          if (res.data && res.data.length > 0) {
+            setImages(res.data.map((img: any) => img.image_url));
+          }
+        })
+        .catch(err => console.error('Failed to fetch images', err))
+        .finally(() => setHasFetchedImages(true));
+    }
+  }, [expanded, hasFetchedImages, complaint.id]);
 
   return (
     <div className="bg-card border border-border rounded-xl overflow-hidden hover:shadow-sm transition-shadow">
@@ -37,7 +53,7 @@ function ComplaintCard({ complaint }: { complaint: Complaint }) {
         <div className="flex items-start justify-between gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <span className="text-xs font-mono text-muted-foreground">{complaint.id}</span>
+              <span className="text-xs font-mono text-muted-foreground">{(complaint as any).complaintNumber || complaint.id.slice(0,8)}</span>
               <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[complaint.status]}`}>
                 {complaint.status}
               </span>
@@ -94,8 +110,12 @@ function ComplaintCard({ complaint }: { complaint: Complaint }) {
               </div>
             </div>
           </div>
-          {complaint.imageUrl && (
-            <img src={complaint.imageUrl} alt="Issue" className="w-full h-32 object-cover rounded-lg mt-3" />
+          {images.length > 0 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto">
+              {images.map((url, i) => (
+                <img key={i} src={`http://127.0.0.1:8000${url}`} alt="Issue" className="w-full h-32 object-cover rounded-lg flex-shrink-0" />
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -104,10 +124,39 @@ function ComplaintCard({ complaint }: { complaint: Complaint }) {
 }
 
 export function TrackComplaints() {
-  const { getCitizenComplaints } = useApp();
-  const complaints = getCitizenComplaints();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ComplaintStatus | 'All'>('All');
+  
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    apiClient.get('/complaints/my')
+      .then(res => {
+        const mapped = res.data.map((c: any) => ({
+          id: c.id,
+          complaintNumber: c.complaint_number,
+          title: c.title,
+          category: c.issue_type,
+          priority: c.priority,
+          status: c.status || 'Submitted',
+          location: c.address || '',
+          area: c.city || '',
+          city: c.city || '',
+          lat: c.latitude || 0,
+          lng: c.longitude || 0,
+          description: c.description || '',
+          imageUrl: '', // We don't fetch images here
+          submittedBy: c.citizen_id,
+          submittedAt: c.created_at,
+          updatedAt: c.updated_at,
+          upvotes: 0,
+        }));
+        setComplaints(mapped);
+      })
+      .catch(err => console.error(err))
+      .finally(() => setIsLoading(false));
+  }, []);
 
   const filtered = complaints.filter(c => {
     const matchSearch = c.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -124,7 +173,13 @@ export function TrackComplaints() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+      {isLoading ? (
+        <div className="flex items-center justify-center min-h-[30vh]">
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row gap-3 mb-5">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <input
@@ -175,6 +230,8 @@ export function TrackComplaints() {
           filtered.map(c => <ComplaintCard key={c.id} complaint={c} />)
         )}
       </div>
+        </>
+      )}
     </CitizenLayout>
   );
 }

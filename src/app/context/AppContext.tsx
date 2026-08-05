@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { mockComplaints, mockCitizen, type Complaint, type ComplaintStatus, type CitizenUser } from '../data/mockData';
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { mockComplaints, type Complaint, type ComplaintStatus, type CitizenUser } from '../data/mockData';
+import { apiClient } from '../../api/client';
 
 interface AppContextType {
   citizenUser: CitizenUser | null;
@@ -7,8 +8,8 @@ interface AppContextType {
   complaints: Complaint[];
   isLight: boolean;
   toggleLight: () => void;
-  loginCitizen: (email: string, password: string, name?: string, phone?: string) => boolean;
-  loginAdmin: (email: string, password: string) => boolean;
+  loginCitizen: (email: string, password: string, name?: string, phone?: string) => Promise<{ success: boolean, error?: string }>;
+  loginAdmin: (email: string, password: string) => Promise<boolean>;
   logoutCitizen: () => void;
   logoutAdmin: () => void;
   addComplaint: (complaint: Omit<Complaint, 'id' | 'submittedAt' | 'updatedAt' | 'upvotes' | 'submittedBy'>) => Complaint;
@@ -32,59 +33,147 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [isLight]);
 
+  useEffect(() => {
+    const token = localStorage.getItem('access_token');
+    if (token) {
+      apiClient.get('/me').then(res => {
+        const user = res.data;
+        if (user.role === 'citizen') {
+          setCitizenUser({
+            id: user.id,
+            name: user.full_name,
+            email: user.email,
+            phone: user.phone || '',
+            avatar: user.full_name.slice(0, 2).toUpperCase(),
+            points: user.reward_points || 0,
+            badge: user.current_badge || 'Bronze',
+            complaintsSubmitted: 0,
+            complaintsResolved: 0,
+          });
+        } else if (user.role === 'admin' || user.role === 'officer') {
+          setAdminLoggedIn(true);
+        }
+      }).catch(err => {
+        console.error('Failed to fetch user session', err);
+        // Interceptor already handles the 401 token removal and event dispatch, 
+        // but we can be safe here too for non-401 errors.
+        if (err.response?.status !== 401) {
+          localStorage.removeItem('access_token');
+        }
+      });
+    }
+
+    // Listen for unauthorized events dispatched by the Axios interceptor
+    const handleUnauthorized = () => {
+      setCitizenUser(null);
+      setAdminLoggedIn(false);
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    };
+  }, []);
+
   function toggleLight() {
     setIsLight(prev => !prev);
   }
 
-  function isStrongPassword(password: string) {
-    return (
-      password.length >= 8 &&
-      /[A-Z]/.test(password) &&
-      /[a-z]/.test(password) &&
-      /[0-9]/.test(password) &&
-      /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>\/?]/.test(password)
-    );
-  }
+  async function loginCitizen(email: string, password: string, name?: string, phone?: string): Promise<{ success: boolean, error?: string }> {
+    try {
+      const cleanEmail = email.trim().toLowerCase();
 
-  function getNameFromEmail(email: string) {
-    const localPart = email.split('@')[0];
-    const parts = localPart.replace(/[._]/g, ' ').split(' ').filter(Boolean);
-    return parts.length > 0 ? parts.map(w => w[0].toUpperCase() + w.slice(1)).join(' ') : 'Citizen';
-  }
+      if (name && phone) {
+        // Register flow
+        await apiClient.post('/register', { full_name: name.trim(), email: cleanEmail, phone: phone.trim(), password, role: 'citizen' });
+      }
 
-  function getAvatarInitials(name: string) {
-    const words = name.trim().split(' ').filter(Boolean);
-    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  }
+      // Login flow
+      const formData = new URLSearchParams();
+      formData.append('username', cleanEmail);
+      formData.append('password', password);
 
-  function loginCitizen(email: string, password: string, name?: string, phone?: string): boolean {
-    if (email && email.includes('@') && isStrongPassword(password)) {
-      const derivedName = name?.trim() || getNameFromEmail(email);
-      setCitizenUser({
-        ...mockCitizen,
-        name: derivedName,
-        email,
-        phone: phone || mockCitizen.phone,
-        avatar: getAvatarInitials(derivedName),
+      const res = await apiClient.post('/login', formData, {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
       });
-      return true;
+
+      localStorage.setItem('access_token', res.data.access_token);
+
+      // Fetch profile
+      const meRes = await apiClient.get('/me');
+      const user = meRes.data;
+
+      if (user.role !== 'citizen') {
+        localStorage.removeItem('access_token');
+        return { success: false };
+      }
+
+      setCitizenUser({
+        id: user.id,
+        name: user.full_name,
+        email: user.email,
+        phone: user.phone || '',
+        avatar: user.full_name.slice(0, 2).toUpperCase(),
+        points: user.reward_points || 0,
+        badge: user.current_badge || 'Bronze',
+        complaintsSubmitted: 0,
+        complaintsResolved: 0,
+      });
+      return { success: true };
+    } catch (err: any) {
+      console.error('Citizen login failed:', err);
+      let errorMsg: string | undefined = undefined;
+
+      if (err.response) {
+        if (err.response.status === 409) {
+          errorMsg = 'An account with this email already exists. Please sign in.';
+        } else if (err.response.status === 401) {
+          errorMsg = 'Invalid email or password.';
+        }
+      }
+
+      return { success: false, error: errorMsg };
     }
-    return false;
   }
 
-  function loginAdmin(email: string, password: string): boolean {
-    // Allow any admin email under the civicnetra.gov.in domain if the password is strong
-    const adminDomain = /@civicnetra\.gov\.in$/i;
-    if (adminDomain.test(email) && isStrongPassword(password)) {
+  async function loginAdmin(email: string, password: string): Promise<boolean> {
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      const formData = new URLSearchParams();
+      formData.append('username', cleanEmail);
+      formData.append('password', password);
+
+      const res = await apiClient.post('/login', formData, {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+      });
+
+      localStorage.setItem('access_token', res.data.access_token);
+
+      // Fetch profile
+      const meRes = await apiClient.get('/me');
+      const user = meRes.data;
+
+      if (user.role !== 'admin' && user.role !== 'officer') {
+        localStorage.removeItem('access_token');
+        return false;
+      }
+
       setAdminLoggedIn(true);
       return true;
+    } catch (err: any) {
+      console.error('Admin login failed:', err);
+      return false;
     }
-    return false;
   }
 
-  function logoutCitizen() { setCitizenUser(null); }
-  function logoutAdmin() { setAdminLoggedIn(false); }
+  function logoutCitizen() {
+    localStorage.removeItem('access_token');
+    setCitizenUser(null);
+  }
+  function logoutAdmin() {
+    localStorage.removeItem('access_token');
+    setAdminLoggedIn(false);
+  }
 
   function addComplaint(data: Omit<Complaint, 'id' | 'submittedAt' | 'updatedAt' | 'upvotes' | 'submittedBy'>): Complaint {
     const newComplaint: Complaint = {
