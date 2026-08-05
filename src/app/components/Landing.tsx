@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router';
-import { ArrowRight, Eye } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { StreetlightToggle } from './StreetlightToggle';
 import { useApp } from '../context/AppContext';
 

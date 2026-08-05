@@ -1,7 +1,8 @@
-import { Award, Star, Gift, TrendingUp, CheckCircle2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Award, Star, Gift, TrendingUp, CheckCircle2, Loader2 } from 'lucide-react';
 import { CitizenLayout } from './CitizenLayout';
-import { useApp } from '../../context/AppContext';
 import { BADGES, getBadge } from '../../data/mockData';
+import { apiClient } from '../../../api/client';
 
 const VOUCHERS = [
   { title: 'Amazon Pay Balance', value: '₹50', points: 500, partner: 'Amazon', color: 'bg-amber-50 border-amber-200' },
@@ -10,19 +11,25 @@ const VOUCHERS = [
   { title: 'BookMyShow Voucher', value: '₹200', points: 1500, partner: 'BookMyShow', color: 'bg-red-50 border-red-200' },
 ];
 
-const ACTIVITY = [
-  { action: 'Complaint Verified', points: 50, date: '14 Jun 2024', icon: '✅' },
-  { action: 'Complaint Resolved', points: 100, date: '12 Jun 2024', icon: '🏆' },
-  { action: 'Complaint Submitted', points: 10, date: '10 Jun 2024', icon: '📝' },
-  { action: 'Complaint Verified', points: 50, date: '08 Jun 2024', icon: '✅' },
-  { action: 'Complaint Resolved', points: 100, date: '05 Jun 2024', icon: '🏆' },
-];
-
 export function CitizenRewards() {
-  const { citizenUser } = useApp();
-  const badge = citizenUser ? getBadge(citizenUser.points) : null;
+  
+  const [points, setPoints] = useState(0);
+  const [history, setHistory] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    apiClient.get('/rewards/me')
+      .then(res => {
+        setPoints(res.data.total_points);
+        setHistory(res.data.history);
+      })
+      .catch(console.error)
+      .finally(() => setIsLoading(false));
+  }, []);
+
+  const badge = getBadge(points);
   const nextBadge = badge ? BADGES[BADGES.indexOf(badge) + 1] : null;
-  const progress = nextBadge && citizenUser ? Math.min(100, ((citizenUser.points - badge!.minPoints) / (nextBadge.minPoints - badge!.minPoints)) * 100) : 100;
+  const progress = nextBadge ? Math.min(100, ((points - badge!.minPoints) / (nextBadge.minPoints - badge!.minPoints)) * 100) : 100;
 
   return (
     <CitizenLayout>
@@ -38,7 +45,7 @@ export function CitizenRewards() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <p className="text-primary-foreground/60 text-sm">Total Points</p>
-                <p className="text-5xl font-bold text-accent">{citizenUser?.points}</p>
+                <p className="text-5xl font-bold text-accent">{points}</p>
               </div>
               <div className="text-center">
                 <p className="text-4xl mb-1">{badge?.icon}</p>
@@ -49,7 +56,7 @@ export function CitizenRewards() {
               <div>
                 <div className="flex justify-between text-xs text-primary-foreground/60 mb-2">
                   <span>Next: {nextBadge.icon} {nextBadge.name}</span>
-                  <span>{nextBadge.minPoints - (citizenUser?.points || 0)} pts to go</span>
+                  <span>{nextBadge.minPoints - points} pts to go</span>
                 </div>
                 <div className="h-2.5 bg-white/10 rounded-full overflow-hidden">
                   <div className="h-full bg-accent rounded-full" style={{ width: `${progress}%` }} />
@@ -85,7 +92,7 @@ export function CitizenRewards() {
             </h2>
             <div className="grid sm:grid-cols-2 gap-3">
               {VOUCHERS.map((v, i) => {
-                const canRedeem = (citizenUser?.points || 0) >= v.points;
+                const canRedeem = points >= v.points;
                 return (
                   <div key={i} className={`rounded-lg border p-4 ${v.color}`}>
                     <div className="flex items-start justify-between mb-2">
@@ -124,7 +131,7 @@ export function CitizenRewards() {
             </h3>
             <div className="space-y-3">
               {BADGES.map((b, i) => {
-                const earned = (citizenUser?.points || 0) >= b.minPoints;
+                const earned = points >= b.minPoints;
                 const isCurrent = badge?.name === b.name;
                 return (
                   <div key={i} className={`flex items-center gap-3 p-3 rounded-lg border transition-all ${
@@ -149,16 +156,26 @@ export function CitizenRewards() {
               <TrendingUp className="w-4 h-4 text-accent" /> Points History
             </h3>
             <div className="space-y-2">
-              {ACTIVITY.map((a, i) => (
-                <div key={i} className="flex items-center gap-3 py-2 border-b border-border last:border-0">
-                  <span className="text-lg">{a.icon}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-foreground">{a.action}</p>
-                    <p className="text-xs text-muted-foreground">{a.date}</p>
-                  </div>
-                  <span className="text-sm font-bold text-accent">+{a.points}</span>
+              {isLoading ? (
+                <div className="flex justify-center py-4">
+                  <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
                 </div>
-              ))}
+              ) : history.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-4">No points history yet.</p>
+              ) : (
+                history.map((a, i) => (
+                  <div key={i} className="flex items-center gap-3 py-2 border-b border-border last:border-0">
+                    <span className="text-lg">
+                      {a.reason.toLowerCase().includes('resolve') ? '🏆' : a.reason.toLowerCase().includes('verif') ? '✅' : '📝'}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium text-foreground">{a.reason}</p>
+                      <p className="text-xs text-muted-foreground">{new Date(a.earned_at).toLocaleDateString()}</p>
+                    </div>
+                    <span className="text-sm font-bold text-accent">+{a.points}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

@@ -6,10 +6,10 @@ import { StreetlightToggle } from '../StreetlightToggle';
 
 /* ── Password validation rules ── */
 const PASSWORD_RULES = [
-  { id: 'length',  label: 'At least 8 characters',           test: (p: string) => p.length >= 8 },
-  { id: 'upper',   label: 'One uppercase letter (A–Z)',       test: (p: string) => /[A-Z]/.test(p) },
-  { id: 'lower',   label: 'One lowercase letter (a–z)',       test: (p: string) => /[a-z]/.test(p) },
-  { id: 'number',  label: 'One number (0–9)',                 test: (p: string) => /[0-9]/.test(p) },
+  { id: 'length', label: 'At least 8 characters', test: (p: string) => p.length >= 8 },
+  { id: 'upper', label: 'One uppercase letter (A–Z)', test: (p: string) => /[A-Z]/.test(p) },
+  { id: 'lower', label: 'One lowercase letter (a–z)', test: (p: string) => /[a-z]/.test(p) },
+  { id: 'number', label: 'One number (0–9)', test: (p: string) => /[0-9]/.test(p) },
   { id: 'special', label: 'One special character (!@#$%^&*)', test: (p: string) => /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(p) },
 ];
 
@@ -51,9 +51,7 @@ function PasswordRules({ rules, show }: { rules: ReturnType<typeof usePasswordSt
   );
 }
 
-function isStrongPassword(password: string) {
-  return PASSWORD_RULES.every(rule => rule.test(password));
-}
+
 
 export function CitizenLogin() {
   const navigate = useNavigate();
@@ -61,47 +59,55 @@ export function CitizenLogin() {
   const [tab, setTab] = useState<'login' | 'register'>('login');
 
   /* Login */
-  const [loginEmail, setLoginEmail]       = useState('arjun.sharma@email.com');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPwd, setShowLoginPwd]   = useState(false);
+  const [showLoginPwd, setShowLoginPwd] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   /* Register */
-  const [name, setName]                   = useState('');
-  const [email, setEmail]                 = useState('');
-  const [phone, setPhone]                 = useState('');
-  const [regPassword, setRegPassword]     = useState('');
-  const [confirmPwd, setConfirmPwd]       = useState('');
-  const [showRegPwd, setShowRegPwd]       = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [showRegPwd, setShowRegPwd] = useState(false);
   const [showConfirmPwd, setShowConfirmPwd] = useState(false);
-  const [pwdFocused, setPwdFocused]       = useState(false);
+  const [pwdFocused, setPwdFocused] = useState(false);
 
   const [error, setError] = useState('');
   const pwdStrength = usePasswordStrength(regPassword);
 
-  function handleLogin(e: React.FormEvent) {
+  async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
-    if (!loginEmail)    { setError('Email is required'); return; }
+    if (!loginEmail) { setError('Email is required'); return; }
     if (!loginPassword) { setError('Password is required'); return; }
-    if (!isStrongPassword(loginPassword)) {
-      setError('Use a strong password with 8+ characters, uppercase, lowercase, number, and symbol.');
-      return;
+
+    setIsLoading(true);
+    const res = await loginCitizen(loginEmail, loginPassword);
+    setIsLoading(false);
+    if (res.success) {
+      navigate('/citizen/dashboard');
+    } else {
+      setError(res.error || 'Invalid credentials. Please check your email and password.');
     }
-    const ok = loginCitizen(loginEmail, loginPassword);
-    if (ok) navigate('/citizen/dashboard');
-    else setError('Invalid credentials. Please check your email and password.');
   }
 
-  function handleRegister(e: React.FormEvent) {
+  async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
-    if (!name || !email || !phone)         { setError('All fields are required'); return; }
-    if (!/^[0-9]{10}$/.test(phone))         { setError('Phone number must be exactly 10 digits'); return; }
+    if (!name || !email || !phone) { setError('All fields are required'); return; }
+    if (!/^[0-9]{10}$/.test(phone)) { setError('Phone number must be exactly 10 digits'); return; }
     if (pwdStrength.passed < PASSWORD_RULES.length) { setError('Please meet all password requirements'); return; }
-    if (regPassword !== confirmPwd)        { setError('Passwords do not match'); return; }
-    const ok = loginCitizen(email, regPassword, name, phone);
-    if (ok) navigate('/citizen/dashboard');
-    else setError('Registration failed. Please try again.');
+    if (regPassword !== confirmPwd) { setError('Passwords do not match'); return; }
+
+    setIsLoading(true);
+    const res = await loginCitizen(email, regPassword, name, phone);
+    setIsLoading(false);
+    if (res.success) navigate('/citizen/dashboard');
+    else setError(res.error || 'Registration failed. Please try again.');
   }
 
   return (
@@ -154,9 +160,8 @@ export function CitizenLogin() {
                 <div className="relative">
                   <input type={showLoginPwd ? 'text' : 'password'} value={loginPassword}
                     onChange={e => setLoginPassword(e.target.value)} required
-                    className={`w-full px-3 py-2.5 rounded-lg border bg-input-background text-foreground text-sm outline-none focus:ring-2 focus:ring-ring pr-10 ${
-                      !loginPassword && error ? 'border-destructive' : 'border-border'
-                    }`}
+                    className={`w-full px-3 py-2.5 rounded-lg border bg-input-background text-foreground text-sm outline-none focus:ring-2 focus:ring-ring pr-10 ${!loginPassword && error ? 'border-destructive' : 'border-border'
+                      }`}
                     placeholder="Enter a strong password" />
                   <button type="button" onClick={() => setShowLoginPwd(!showLoginPwd)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
@@ -165,9 +170,9 @@ export function CitizenLogin() {
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">Use a strong password with 8+ chars, uppercase, lowercase, number, and symbol.</p>
               </div>
-              <button type="submit"
-                className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity text-sm">
-                Sign In
+              <button type="submit" disabled={isLoading}
+                className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity text-sm disabled:opacity-50">
+                {isLoading ? 'Signing In...' : 'Sign In'}
               </button>
             </form>
           ) : (
@@ -186,9 +191,9 @@ export function CitizenLogin() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1.5">Phone Number</label>
-                <input type="tel" value={phone} onChange={e => setPhone(e.target.value)}
+                <input type="tel" value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                   className="w-full px-3 py-2.5 rounded-lg border border-border bg-input-background text-foreground text-sm outline-none focus:ring-2 focus:ring-ring"
-                  placeholder="+91 98765 43210" />
+                  placeholder="9876543210" />
               </div>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-1.5">
@@ -214,10 +219,9 @@ export function CitizenLogin() {
                 <div className="relative">
                   <input type={showConfirmPwd ? 'text' : 'password'} value={confirmPwd}
                     onChange={e => setConfirmPwd(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-lg border text-foreground text-sm outline-none focus:ring-2 focus:ring-ring pr-10 bg-input-background ${
-                      confirmPwd && confirmPwd !== regPassword ? 'border-destructive' :
+                    className={`w-full px-3 py-2.5 rounded-lg border text-foreground text-sm outline-none focus:ring-2 focus:ring-ring pr-10 bg-input-background ${confirmPwd && confirmPwd !== regPassword ? 'border-destructive' :
                       confirmPwd && confirmPwd === regPassword ? 'border-green-500' : 'border-border'
-                    }`}
+                      }`}
                     placeholder="Re-enter your password" />
                   <button type="button" onClick={() => setShowConfirmPwd(!showConfirmPwd)}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
@@ -233,8 +237,8 @@ export function CitizenLogin() {
               </div>
               <button type="submit"
                 className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:opacity-90 transition-opacity text-sm disabled:opacity-50"
-                disabled={pwdStrength.passed < 5 || regPassword !== confirmPwd}>
-                Create Account
+                disabled={isLoading || pwdStrength.passed < 5 || regPassword !== confirmPwd}>
+                {isLoading ? 'Creating Account...' : 'Create Account'}
               </button>
             </form>
           )}
